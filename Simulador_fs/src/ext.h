@@ -19,6 +19,9 @@ typedef struct {
     int *lista_blocos;
     int cap_lista;
     int blocos_ponteiros;
+    int *meta_lista;
+    int meta_qtd;
+    int meta_cap;
 } InodeEXT;
 
 typedef struct {
