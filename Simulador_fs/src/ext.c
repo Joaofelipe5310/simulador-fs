@@ -44,6 +44,10 @@ void ext_free(SistemaEXT *fs) {
             free(fs->inodes[i].lista_blocos);
             fs->inodes[i].lista_blocos = NULL;
         }
+        if (fs->inodes[i].meta_lista) {
+            free(fs->inodes[i].meta_lista);
+            fs->inodes[i].meta_lista = NULL;
+        }
     }
 }
 
@@ -137,6 +141,17 @@ static void sincronizar_ponteiros_inode(SistemaEXT *fs, InodeEXT *in, int novos_
     for (int k = 0; k < diff; k++) {
         int c = alocar_um_cluster_grupo(fs, in->grupo);
         if (c >= 0) {
+            if (in->meta_qtd >= in->meta_cap) {
+                int nova_cap = (in->meta_cap == 0) ? 4 : in->meta_cap * 2;
+                int *nl = (int *)realloc(in->meta_lista, (size_t)nova_cap * sizeof(int));
+                if (nl) {
+                    in->meta_lista = nl;
+                    in->meta_cap = nova_cap;
+                }
+            }
+            if (in->meta_qtd < in->meta_cap) {
+                in->meta_lista[in->meta_qtd++] = c;
+            }
             if (in->indireto_simples == -1) in->indireto_simples = c;
             else if (in->indireto_duplo == -1 && in->num_blocos_dados > EXT_DIRETOS + (fs->disco.tam_cluster_bytes / TAM_PONTEIRO)) in->indireto_duplo = c;
             else if (in->indireto_triplo == -1 && novos_meta > 2) in->indireto_triplo = c;
@@ -221,20 +236,13 @@ void ext_remover(SistemaEXT *fs, int id) {
             fs->disco.bitmap[b] = 0;
         }
     }
-    int meta_restante = in->blocos_ponteiros;
-    int g_ini = (in->grupo % fs->num_grupos) * EXT_CLUSTERS_POR_GRUPO;
-    for (int i = g_ini; i < fs->disco.total_clusters && meta_restante > 0; i++) {
-        if (fs->disco.bitmap[i]) {
-            fs->disco.bitmap[i] = 0;
-            meta_restante--;
+    for (int i = 0; i < in->meta_qtd; i++) {
+        int b = in->meta_lista[i];
+        if (b >= 0 && b < fs->disco.total_clusters) {
+            fs->disco.bitmap[b] = 0;
         }
     }
-    for (int i = 0; i < fs->disco.total_clusters && meta_restante > 0; i++) {
-        if (fs->disco.bitmap[i]) {
-            fs->disco.bitmap[i] = 0;
-            meta_restante--;
-        }
-    }
+    free(in->meta_lista);
 
     free(in->lista_blocos);
     memset(in, 0, sizeof(InodeEXT));
